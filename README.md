@@ -15,9 +15,16 @@ Linear stacks are shown as one flat, numbered list under a coloured **Stack** he
 
 ## Install
 
-- **Cursor** (and VSCodium, Windsurf): search **Git Stacked PR** in the Extensions view (from [Open VSX](https://open-vsx.org/extension/azriebakri/git-stacked-pr)).
-- **VS Code**: search **Git Stacked PR** in the Extensions view (from the [Marketplace](https://marketplace.visualstudio.com/items?itemName=azriebakri.git-stacked-pr)).
-- Or download the `.vsix` from [Releases](https://github.com/azriebakri/git-stacked-pr/releases) → Command Palette → **Extensions: Install from VSIX…**
+Download the latest `.vsix` from [Releases](https://github.com/azriebakri/git-stacked-pr/releases) and install it:
+
+```bash
+gh release download v0.2.0 -R azriebakri/git-stacked-pr -p '*.vsix'
+cursor --install-extension git-stacked-pr-0.2.0.vsix
+```
+
+For VS Code, use `code --install-extension git-stacked-pr-0.2.0.vsix` instead. Without the CLI, download the `.vsix` from the release page, then Command Palette → **Extensions: Install from VSIX…**
+
+Not on the Open VSX (Cursor) or VS Code Marketplace stores yet.
 
 Requirements: `git` and the GitHub CLI (`gh auth login`). `gh` is auto-detected (including Homebrew paths and your login shell PATH); set `stackedPrs.ghPath` if it still isn't found. Without `gh`, the view still works on local branches/worktrees only.
 
