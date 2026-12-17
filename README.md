@@ -18,11 +18,11 @@ Linear stacks are shown as one flat, numbered list under a coloured **Stack** he
 Download the latest `.vsix` from [Releases](https://github.com/azriebakri/git-stacked-pr/releases) and install it:
 
 ```bash
-gh release download v0.2.0 -R azriebakri/git-stacked-pr -p '*.vsix'
-cursor --install-extension git-stacked-pr-0.2.0.vsix
+gh release download v0.3.0 -R azriebakri/git-stacked-pr -p '*.vsix'
+cursor --install-extension git-stacked-pr-0.3.0.vsix
 ```
 
-For VS Code, use `code --install-extension git-stacked-pr-0.2.0.vsix` instead. Without the CLI, download the `.vsix` from the release page, then Command Palette → **Extensions: Install from VSIX…**
+For VS Code, use `code --install-extension git-stacked-pr-0.3.0.vsix` instead. Without the CLI, download the `.vsix` from the release page, then Command Palette → **Extensions: Install from VSIX…**
 
 Not on the Open VSX (Cursor) or VS Code Marketplace stores yet.
 
