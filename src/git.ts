@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { BranchInfo, PrInfo, sanitize, Scope } from './stack';
-import { mergeStats, parseNumstatZ, parseRawZ, PrChanges } from './diff';
+import { Hunks, mergeStats, parseHunks, parseNumstatZ, parseRawZ, PrChanges } from './diff';
 
 export class CmdError extends Error {
   constructor(
@@ -117,6 +117,19 @@ export function run(bin: string, args: string[], cwd: string, input?: string): P
 
 export const git = (cwd: string, ...args: string[]) => run('git', args, cwd).then(s => s.trimEnd());
 const gitOk = (cwd: string, ...args: string[]) => git(cwd, ...args).then(() => true, () => false);
+
+export interface ReviewComment {
+  id: number;
+  body: string;
+  path: string;
+  line: number | null;          // null when the comment is outdated (its line no longer exists)
+  start_line?: number | null;
+  side: 'LEFT' | 'RIGHT';
+  in_reply_to_id?: number;
+  user: { login: string; avatar_url?: string };
+  created_at: string;
+  html_url: string;
+}
 
 export interface Worktree {
   path: string;
@@ -358,6 +371,40 @@ export class Repo {
       Repo.viewer = undefined;
       throw e;
     });
+  }
+
+  /** Hunk line ranges of one file's diff (3 lines of context, same as GitHub). */
+  async diffHunks(base: string, head: string, file: string, oldPath?: string): Promise<Hunks> {
+    const paths = oldPath && oldPath !== file ? [oldPath, file] : [file];
+    const out = await run('git', ['diff', '-M', '-U3', base, head, '--', ...paths], this.cwd).catch(() => '');
+    return parseHunks(out);
+  }
+
+  /** Review comments on a PR (all pages). */
+  async prReviewComments(pr: number): Promise<ReviewComment[]> {
+    // --jq '.[]' prints one compact JSON object per line across all pages
+    const out = await run(await ghBin(), ['api', '--paginate', '--jq', '.[]', `repos/{owner}/{repo}/pulls/${pr}/comments?per_page=100`], this.cwd);
+    return out.split('\n').filter(l => l.trim()).map(l => JSON.parse(l) as ReviewComment);
+  }
+
+  async postReviewComment(pr: number, c: { body: string; commitId: string; path: string; line: number; side: 'LEFT' | 'RIGHT'; startLine?: number }): Promise<ReviewComment> {
+    const args = [
+      'api', '-X', 'POST', `repos/{owner}/{repo}/pulls/${pr}/comments`,
+      '-f', `body=${c.body}`, '-f', `commit_id=${c.commitId}`, '-f', `path=${c.path}`,
+      '-F', `line=${c.line}`, '-f', `side=${c.side}`,
+    ];
+    if (c.startLine && c.startLine < c.line) args.push('-F', `start_line=${c.startLine}`, '-f', `start_side=${c.side}`);
+    return JSON.parse(await run(await ghBin(), args, this.cwd)) as ReviewComment;
+  }
+
+  async replyReviewComment(pr: number, commentId: number, body: string): Promise<ReviewComment> {
+    const out = await run(await ghBin(), ['api', '-X', 'POST', `repos/{owner}/{repo}/pulls/${pr}/comments/${commentId}/replies`, '-f', `body=${body}`], this.cwd);
+    return JSON.parse(out) as ReviewComment;
+  }
+
+  /** True if the worktree copy of a file differs from its committed version. */
+  async fileDirty(wt: string, file: string): Promise<boolean> {
+    return !(await gitOk(wt, 'diff', '--quiet', 'HEAD', '--', file));
   }
 
   async setPrBase(pr: number, base: string): Promise<void> {

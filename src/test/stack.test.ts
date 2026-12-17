@@ -411,3 +411,80 @@ test('drop on stack header: insert at the bottom of that stack', () => {
   assert.deepEqual(obj(plan2.newParents), { C: 'main', A: 'C', B: 'A', S: 'main' });
   assert.deepEqual(plan2.restack.map(r => r.branch), ['C', 'A', 'B']);
 });
+
+// ---------- review comments ----------
+import { parseHunks } from '../diff';
+import { explainPostError, threadsFor } from '../reviewModel';
+import type { ReviewComment } from '../git';
+
+test('hunks: commentable line ranges on both sides', () => {
+  const d = [
+    'diff --git a/x b/x', '--- a/x', '+++ b/x',
+    '@@ -1,4 +1,5 @@', ' a', '+b', ' c',
+    '@@ -20 +21,0 @@', '-gone',
+    '@@ -0,0 +1,3 @@ new file part',
+  ].join('\n');
+  assert.deepEqual(parseHunks(d), { left: [[1, 4], [20, 20]], right: [[1, 5], [1, 3]] });
+});
+
+test('threads: replies grouped under their root, outdated and other files skipped', () => {
+  const c = (id: number, extra: Partial<ReviewComment>): ReviewComment => ({
+    id, body: `c${id}`, path: 'a.ts', line: 10, side: 'RIGHT', user: { login: 'u' },
+    created_at: `2026-01-0${id}T00:00:00Z`, html_url: `u${id}`, ...extra,
+  });
+  const all = [
+    c(1, {}), c(3, { in_reply_to_id: 1, line: null }), c(2, { in_reply_to_id: 1 }), // thread on a.ts RIGHT:10
+    c(4, { side: 'LEFT', line: 5 }),                                               // left side
+    c(5, { line: null }),                                                           // outdated root
+    c(6, { path: 'b.ts' }),
+  ];
+  const right = threadsFor(all, 'a.ts', 'RIGHT');
+  assert.equal(right.length, 1);
+  assert.deepEqual(right[0].comments.map(x => x.id), [1, 2, 3]);
+  assert.deepEqual(threadsFor(all, 'a.ts', 'LEFT').map(t => t.root.id), [4]);
+});
+
+test('review: friendly errors for comments GitHub rejects', () => {
+  assert.match(explainPostError(new Error('HTTP 422: commit_id is not part of the pull request'), 'feat'), /Push the branch/);
+  assert.match(explainPostError(new Error('pull_request_review_thread.line must be part of the diff'), 'feat'), /doesn't include that line/);
+});
+
+test('e2e: review comment API calls go to the right endpoints (fake gh)', async () => {
+  const { main, wts } = makeRepo();
+  const repo = (await Repo.open(main))!;
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-'));
+  const log = path.join(bin, 'calls.txt');
+  const gh = path.join(bin, 'gh');
+  // --paginate --jq '.[]' prints one object per line; POSTs echo back a created comment
+  fs.writeFileSync(gh, `#!/bin/sh
+printf '%s\\n' "$*" >> ${JSON.stringify(log)}
+case "$*" in
+  *--paginate*) echo '{"id":1,"body":"multi\\\\nline ][ ok","path":"C.txt","line":1,"side":"RIGHT","user":{"login":"me"},"created_at":"2026-01-01T00:00:00Z","html_url":"h1"}'
+                echo '{"id":2,"body":"reply","path":"C.txt","line":1,"side":"RIGHT","in_reply_to_id":1,"user":{"login":"bob"},"created_at":"2026-01-02T00:00:00Z","html_url":"h2"}' ;;
+  *) echo '{"id":9,"body":"posted","path":"C.txt","line":1,"side":"RIGHT","user":{"login":"me"},"created_at":"2026-01-03T00:00:00Z","html_url":"h9"}' ;;
+esac
+`);
+  fs.chmodSync(gh, 0o755);
+  setGhPath(gh);
+  try {
+    const comments = await repo.prReviewComments(7);
+    assert.deepEqual(comments.map(c => c.id), [1, 2]);
+    assert.equal(comments[0].body, 'multi\nline ][ ok');
+    await repo.postReviewComment(7, { body: 'hi', commitId: 'abc', path: 'C.txt', line: 3, side: 'RIGHT', startLine: 1 });
+    await repo.replyReviewComment(7, 1, 'thanks');
+    const calls = fs.readFileSync(log, 'utf8').trim().split('\n');
+    assert.match(calls[0], /api --paginate --jq \.\[\] repos\/\{owner\}\/\{repo\}\/pulls\/7\/comments/);
+    assert.match(calls[1], /-X POST repos\/\{owner\}\/\{repo\}\/pulls\/7\/comments -f body=hi -f commit_id=abc -f path=C.txt -F line=3 -f side=RIGHT -F start_line=1 -f start_side=RIGHT/);
+    assert.match(calls[2], /-X POST repos\/\{owner\}\/\{repo\}\/pulls\/7\/comments\/1\/replies -f body=thanks/);
+  } finally {
+    setGhPath('');
+  }
+
+  // hunks from a real diff: C's single new file is commentable on its only line
+  const ch = await repo.prChanges('C', 'B', 'origin');
+  const h = await repo.diffHunks(ch.base, ch.head, 'C.txt');
+  assert.deepEqual(h, { left: [], right: [[1, 1]] });
+  fs.writeFileSync(path.join(wts.C, 'C.txt'), 'edited\n');
+  assert.equal(await repo.fileDirty(wts.C, 'C.txt'), true);
+  assert.equal(await repo.fileDirty(wts.C, 'base.txt'), false);
+});

@@ -18,11 +18,11 @@ Linear stacks are shown as one flat, numbered list under a coloured **Stack** he
 Download the latest `.vsix` from [Releases](https://github.com/azriebakri/git-stacked-pr/releases) and install it:
 
 ```bash
-gh release download v0.2.0 -R azriebakri/git-stacked-pr -p '*.vsix'
-cursor --install-extension git-stacked-pr-0.2.0.vsix
+gh release download v0.3.0 -R azriebakri/git-stacked-pr -p '*.vsix'
+cursor --install-extension git-stacked-pr-0.3.0.vsix
 ```
 
-For VS Code, use `code --install-extension git-stacked-pr-0.2.0.vsix` instead. Without the CLI, download the `.vsix` from the release page, then Command Palette → **Extensions: Install from VSIX…**
+For VS Code, use `code --install-extension git-stacked-pr-0.3.0.vsix` instead. Without the CLI, download the `.vsix` from the release page, then Command Palette → **Extensions: Install from VSIX…**
 
 Not on the Open VSX (Cursor) or VS Code Marketplace stores yet.
 
@@ -40,6 +40,7 @@ Open any worktree of the repo (main checkout or a branch worktree) and click the
 | Checkout a branch | Right-click → **Checkout Branch** checks it out in the worktree open in this window (offers to stash uncommitted changes). If the branch already lives in another worktree, it offers to open that worktree instead, since git allows a branch in only one worktree at a time. |
 | See a PR's files | Expand **Files** under a PR: only that PR's changes compared with the branch below it in the stack, with A/M/D/R badges and +/− counts. Click a file for a side-by-side diff (the right side is the editable file in the PR's worktree). The ⧉ button on **Files** opens all of them in one multi-file diff. |
 | Viewed checklist | Tick files (or a whole folder) under **Files** as you review; the node shows `3/12 viewed`. A file unticks itself when its content changes. For PRs, ticks sync both ways with GitHub's "Viewed" checkboxes — including on teammates' PRs, since that state is per reviewer. |
+| Review comments | In a file's diff, hover a changed line and click **+** (or drag over several lines) to write a comment — it's posted to the PR on GitHub. Existing comments show inline as threads you can reply to; files with comments show `💬 n` in the list. Works on teammates' PRs too. |
 | Open the branch | Inline ⧉ button opens its worktree in a new Cursor window; ▸_ opens a terminal there. |
 | Branch with no worktree | Inline **+** creates one in `<repo>.worktrees/<branch>`. |
 | After amending a lower PR | Right-click → **Restack Descendants**. |
@@ -114,6 +115,7 @@ Press F5 in Cursor with this folder open to run an Extension Development Host.
 - `src/git.ts` — git / worktree / `gh` access
 - `src/diff.ts` — parsing `git diff` output for the Files changed list
 - `src/viewed.ts` — viewed checklist (local + GitHub sync)
+- `src/review.ts` — review comments in diffs (GitHub PR comments)
 - `src/restack.ts` — ordered rebase execution, conflict pause/resume
 - `src/provider.ts` — tree view + drag-and-drop controller
 - `src/extension.ts` — commands and wiring

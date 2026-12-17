@@ -52,6 +52,7 @@ export class StackTree implements vscode.TreeDataProvider<Node>, vscode.TreeDrag
   private filesNodes = new Map<string, Node>();
   private trees = new Map<string, FolderEntry>();
   private synced = new Set<string>();
+  private counts = new Map<string, Map<string, number>>();
 
   private filesNode(branch: string): Node {
     let n = this.filesNodes.get(branch);
@@ -66,6 +67,8 @@ export class StackTree implements vscode.TreeDataProvider<Node>, vscode.TreeDrag
       remote: () => string;
       viewed: ViewedStore;
       clickAction: () => ClickAction;
+      /** Review comment counts per file path for a PR. */
+      commentCounts: (pr: number) => Promise<Map<string, number>>;
     },
   ) {}
 
@@ -86,7 +89,20 @@ export class StackTree implements vscode.TreeDataProvider<Node>, vscode.TreeDrag
     this.filesNodes.clear();
     this.trees.clear();
     this.synced.clear();
+    this.counts.clear();
     this.emitter.fire(undefined);
+  }
+
+  /** Reload comment counts for every PR whose files are open (after posting a comment). */
+  refreshCommentCounts() {
+    for (const branch of [...this.counts.keys()]) {
+      const pr = this.snap?.branches.get(branch)?.pr;
+      if (!pr) continue;
+      void this.ctx.commentCounts(pr.number).then(m => {
+        this.counts.set(branch, m);
+        this.refreshFiles(branch);
+      });
+    }
   }
 
   /** Re-render one PR's Files changed node (counts + checkboxes). */
@@ -165,6 +181,11 @@ export class StackTree implements vscode.TreeDataProvider<Node>, vscode.TreeDrag
           const snap = this.snap;
           void this.ctx.viewed.sync(el.name, pr.number, changes.files).then(changed => {
             if (changed && this.snap === snap) this.refreshFiles(el.name);
+          });
+          void this.ctx.commentCounts(pr.number).then(m => {
+            if (this.snap !== snap) return;
+            this.counts.set(el.name, m);
+            if (m.size) this.refreshFiles(el.name);
           });
         }
         return this.entryNodes(el.name, tree, changes);
@@ -358,6 +379,8 @@ export class StackTree implements vscode.TreeDataProvider<Node>, vscode.TreeDrag
     if (f.oldPath) bits.push(`← ${f.oldPath}`);
     if (f.added !== undefined) bits.push(`+${f.added} −${f.deleted}`);
     else bits.push('binary');
+    const comments = this.counts.get(el.name)?.get(f.path);
+    if (comments) bits.push(`💬 ${comments}`);
     item.description = bits.join(' · ');
     item.tooltip = `${STATUS_LABEL[f.status] ?? f.status}: ${f.oldPath ? `${f.oldPath} → ` : ''}${f.path}`;
     item.contextValue = 'file';

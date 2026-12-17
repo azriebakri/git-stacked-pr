@@ -2,7 +2,7 @@
   "name": "git-stacked-pr",
   "displayName": "Git Stacked PR",
   "description": "See your stacked pull requests as a tree, drag and drop to reorder them, review files with a viewed checklist \u2014 every branch in its own git worktree.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "azriebakri",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -170,6 +170,22 @@
         "title": "Everyone's PRs",
         "category": "Stacked PRs",
         "toggled": "stackedPrs.scope == everyone"
+      },
+      {
+        "command": "stackedPrs.postComment",
+        "title": "Comment on GitHub",
+        "category": "Stacked PRs"
+      },
+      {
+        "command": "stackedPrs.replyComment",
+        "title": "Reply",
+        "category": "Stacked PRs"
+      },
+      {
+        "command": "stackedPrs.openCommentOnGitHub",
+        "title": "Open on GitHub",
+        "icon": "$(link-external)",
+        "category": "Stacked PRs"
       }
     ],
     "menus": {
@@ -342,6 +358,18 @@
         {
           "command": "stackedPrs.openAllChanges",
           "when": "false"
+        },
+        {
+          "command": "stackedPrs.postComment",
+          "when": "false"
+        },
+        {
+          "command": "stackedPrs.replyComment",
+          "when": "false"
+        },
+        {
+          "command": "stackedPrs.openCommentOnGitHub",
+          "when": "false"
         }
       ],
       "stackedPrs.scopeMenu": [
@@ -352,6 +380,25 @@
         {
           "command": "stackedPrs.showEveryone",
           "group": "1_scope@2"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "stackedPrs.postComment",
+          "group": "inline",
+          "when": "commentController == stackedprs-review && commentThreadIsEmpty"
+        },
+        {
+          "command": "stackedPrs.replyComment",
+          "group": "inline",
+          "when": "commentController == stackedprs-review && !commentThreadIsEmpty"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "stackedPrs.openCommentOnGitHub",
+          "group": "navigation",
+          "when": "commentController == stackedprs-review && commentThread == github"
         }
       ]
     },

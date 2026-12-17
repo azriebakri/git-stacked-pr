@@ -135,3 +135,21 @@ export function buildFileTree(files: FileChange[]): FolderEntry {
 export function filesUnder(e: FolderEntry): FileChange[] {
   return [...e.files, ...e.folders.flatMap(filesUnder)];
 }
+
+// ---- hunks: GitHub only accepts review comments on lines inside the PR diff's hunks ----
+
+export interface Hunks {
+  left: [number, number][];  // 1-based inclusive line ranges on the parent side
+  right: [number, number][]; // ... on the PR side
+}
+
+/** Parse `@@ -a,b +c,d @@` headers from unified diff output. */
+export function parseHunks(diff: string): Hunks {
+  const out: Hunks = { left: [], right: [] };
+  for (const m of diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
+    const [a, b, c, d] = [m[1], m[2] ?? '1', m[3], m[4] ?? '1'].map(Number);
+    if (b > 0) out.left.push([a, a + b - 1]);
+    if (d > 0) out.right.push([c, c + d - 1]);
+  }
+  return out;
+}

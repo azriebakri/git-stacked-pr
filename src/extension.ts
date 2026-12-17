@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { ghBin, git, Repo, setGhPath, snapshot } from './git';
 import { ClickAction, FileStatusDecorations, Node, StackTree } from './provider';
 import { ViewedStore } from './viewed';
+import { ReviewComments } from './review';
 import { filesUnder } from './diff';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -16,11 +17,14 @@ export function activate(context: vscode.ExtensionContext) {
   const cfg = () => vscode.workspace.getConfiguration('stackedPrs');
   const out = vscode.window.createOutputChannel('Stacked PRs');
   const viewed = new ViewedStore(context.workspaceState, () => repo, m => out.appendLine(m));
+  const review = new ReviewComments(() => repo, m => out.appendLine(m));
+  context.subscriptions.push(review);
   const tree = new StackTree((moving, target, mode) => guarded(() => onDrop(moving, target, mode)), {
     clickAction: () => cfg().get<ClickAction>('clickAction', 'openPr'),
     repo: () => repo,
     remote: () => cfg().get('remote', 'origin'),
     viewed,
+    commentCounts: pr => review.counts(pr),
   });
 
   // Read-only file contents at a commit, for the left/right sides of diffs.
@@ -81,6 +85,7 @@ export function activate(context: vscode.ExtensionContext) {
     try {
       const scope = cfg().get<Scope>('scope', 'mine');
       void vscode.commands.executeCommand('setContext', 'stackedPrs.scope', scope);
+      review.clearCache();
       const snap = await snapshot(repo, { trunk: cfg().get('trunk', ''), scope });
       view.description = scope === 'mine' ? `My PRs${snap.viewerLogin ? ` (@${snap.viewerLogin})` : ''}` : 'All PRs';
       tree.set(snap);
@@ -354,9 +359,37 @@ export function activate(context: vscode.ExtensionContext) {
     const wt = tree.snap?.branches.get(n.name)?.worktree;
     const onDisk = wt && f.status !== 'D' ? path.join(wt, f.path) : undefined;
     const tipMatches = wt ? (await git(wt, 'rev-parse', 'HEAD').catch(() => '')) === changes.head : false;
-    const right = onDisk && tipMatches && fs.existsSync(onDisk) ? vscode.Uri.file(onDisk) : gitUri(changes.head, f.path);
+    const pr = tree.snap?.branches.get(n.name)?.pr;
+    // With a PR, comments must line up with GitHub's lines, so an uncommitted edit to this file
+    // means showing the committed version instead of the editable one.
+    const dirty = !!(onDisk && pr && wt && (await repo!.fileDirty(wt, f.path)));
+    const right = onDisk && tipMatches && !dirty && fs.existsSync(onDisk) ? vscode.Uri.file(onDisk) : gitUri(changes.head, f.path);
     const title = `${path.posix.basename(f.path)} (${parent} ↔ ${n.name})`;
     await vscode.commands.executeCommand('vscode.diff', left, right, title, { preview: true });
+    if (pr && repo) {
+      const hunks = await repo.diffHunks(changes.base, changes.head, f.path, f.oldPath);
+      await review.attach(left, right, {
+        branch: n.name, pr: pr.number, commitId: changes.head, path: f.path, oldPath: f.oldPath, hunks,
+        leftExists: f.status !== 'A', rightExists: f.status !== 'D',
+      });
+    }
+  });
+
+  // ---- review comments (posted to the PR on GitHub) ----
+  const commentAction = (fn: (r: vscode.CommentReply) => Promise<void>) => async (r: vscode.CommentReply) => {
+    try {
+      await fn(r);
+      tree.refreshCommentCounts();
+    } catch (e: any) {
+      out.appendLine(`[review] ${e?.message ?? e}`);
+      vscode.window.showErrorMessage(e?.message ?? String(e));
+    }
+  };
+  reg('stackedPrs.postComment', commentAction(r => review.post(r)));
+  reg('stackedPrs.replyComment', commentAction(r => review.reply(r)));
+  reg('stackedPrs.openCommentOnGitHub', (t: vscode.CommentThread) => {
+    const url = review.urlOf(t);
+    if (url) vscode.env.openExternal(vscode.Uri.parse(url));
   });
 
   reg('stackedPrs.openFileAtTip', async (n?: Node) => {
